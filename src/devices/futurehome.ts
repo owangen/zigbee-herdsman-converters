@@ -21,7 +21,30 @@ interface FuturehomeHaApplianceControl {
     commandResponses: never;
 }
 
+const scheduleManufacturer = "_TZE200_4hbx5cvx";
+const scheduleGroups = ["schedule_group_1", "schedule_group_2", "schedule_group_3"] as const;
+
 const localValueConverters = {
+    weeklySchedule: {
+        from: (value: unknown, meta: Fz.Meta) => {
+            if (meta.device.manufacturerName !== scheduleManufacturer || !Buffer.isBuffer(value) || value.length !== 48) return;
+            const schedule: KeyValue = {};
+            // Each 16-byte group has four (minutes since midnight, setpoint in tenths of a degree) pairs.
+            for (const [group, property] of scheduleGroups.entries()) {
+                const periods: string[] = [];
+                for (let period = 0; period < 4; period++) {
+                    const offset = group * 16 + period * 4;
+                    const minutes = value.readUInt16BE(offset);
+                    if (minutes >= 1440) return;
+                    const hours = String(Math.floor(minutes / 60)).padStart(2, "0");
+                    const minute = String(minutes % 60).padStart(2, "0");
+                    periods.push(`${hours}:${minute}/${value.readUInt16BE(offset + 2) / 10}`);
+                }
+                schedule[property] = periods.join(" ");
+            }
+            return schedule;
+        },
+    },
     energyMonotonic: {
         from: (value: number, meta: Fz.Meta) => {
             const scaled = tuya.valueConverter.divideBy100.from(value);
@@ -268,7 +291,12 @@ export const definitions: DefinitionWithExtend[] = [
         description: "Thermostat",
         extend: [tuya.modernExtend.tuyaBase({dp: true, timeStart: "2000"})],
         whiteLabel: [tuya.whitelabel("Futurehome", "Co020", "Smart thermostat", ["_TZE200_e5hpkc6d"])],
-        exposes: [
+        exposes: (device) => [
+            ...(device.manufacturerName === scheduleManufacturer
+                ? scheduleGroups.map((property, index) =>
+                      e.text(property, ea.STATE).withDescription(`Weekly schedule group ${index + 1} in device order (HH:MM/°C)`),
+                  )
+                : []),
             e
                 .climate()
                 .withSystemMode(["off", "heat"], ea.STATE_SET, "Whether the thermostat is turned on or off")
@@ -326,9 +354,7 @@ export const definitions: DefinitionWithExtend[] = [
                 [102, "sensor", tuya.valueConverterBasic.lookup({air_sensor: tuya.enum(0), floor_sensor: tuya.enum(1), max_guard: tuya.enum(2)})],
                 [103, "hysteresis", tuya.valueConverter.raw],
                 [104, "running_state", tuya.valueConverterBasic.lookup({idle: false, heat: true})],
-                // In the old handler, endpoint 105 was left unused. I don't know what this value means.
-                // Leaving it in here for future reference in case someone else figures it out.
-                // connecteTempProgram: 105
+                [105, null, localValueConverters.weeklySchedule],
                 [106, "window_detection", tuya.valueConverter.onOff],
                 [107, "max_temperature_protection", tuya.valueConverter.raw],
                 // Reported as a monotonically increasing counter while heating, using unit 0.01 kWh.
