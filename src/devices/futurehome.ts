@@ -22,6 +22,7 @@ interface FuturehomeHaApplianceControl {
 }
 
 const scheduleManufacturer = "_TZE200_4hbx5cvx";
+// DP 105 has no day identifiers. Keep wire-order names until the weekday mapping is verified on this variant.
 const scheduleGroups = ["schedule_group_1", "schedule_group_2", "schedule_group_3"] as const;
 
 const localValueConverters = {
@@ -294,7 +295,9 @@ export const definitions: DefinitionWithExtend[] = [
         exposes: (device) => [
             ...(device.manufacturerName === scheduleManufacturer
                 ? scheduleGroups.map((property, index) =>
-                      e.text(property, ea.STATE).withDescription(`Weekly schedule group ${index + 1} in device order (HH:MM/°C)`),
+                      e
+                          .text(property, ea.STATE)
+                          .withDescription(`Weekly schedule group ${index + 1} in device order (HH:MM/°C); weekday mapping unverified`),
                   )
                 : []),
             e
